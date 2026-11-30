@@ -53,6 +53,7 @@ type StudioHeaderProps = {
   onModeChange: (mode: Mode) => void
   onLivePreviewChange: (value: boolean) => void
   onSend: (data: SendEmailData) => Promise<unknown>
+  onSave: () => void
 }
 
 export function StudioHeader({
@@ -63,7 +64,8 @@ export function StudioHeader({
   onModeChange,
   onLivePreviewChange,
   onPreview,
-  onSend
+  onSend,
+  onSave
 }: StudioHeaderProps) {
   const [sendOpen, setSendOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -157,8 +159,8 @@ export function StudioHeader({
                 onClick={() => onDeviceChange(id)}
                 title={label}
                 className={`flex h-9 w-9 cursor-pointer items-center justify-center rounded-md transition ${device === id
-                    ? "bg-white text-gray-950 shadow-sm"
-                    : "text-gray-500 hover:text-gray-900"
+                  ? "bg-white text-gray-950 shadow-sm"
+                  : "text-gray-500 hover:text-gray-900"
                   }`}
               >
                 <Icon size={17} />
@@ -171,8 +173,8 @@ export function StudioHeader({
           <button
             onClick={() => onModeChange("visual")}
             className={`flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm transition ${mode === "visual"
-                ? "bg-gray-100 text-gray-950"
-                : "text-gray-600 hover:bg-gray-50"
+              ? "bg-gray-100 text-gray-950"
+              : "text-gray-600 hover:bg-gray-50"
               }`}
           >
             <Eye size={16} />
@@ -182,8 +184,8 @@ export function StudioHeader({
           <button
             onClick={() => onModeChange("code")}
             className={`flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm transition ${mode === "code"
-                ? "bg-gray-100 text-gray-950"
-                : "text-gray-600 hover:bg-gray-50"
+              ? "bg-gray-100 text-gray-950"
+              : "text-gray-600 hover:bg-gray-50"
               }`}
           >
             <Code2 size={16} />
@@ -200,7 +202,10 @@ export function StudioHeader({
             Preview
           </button>
 
-          <button className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm text-gray-700 transition hover:bg-gray-50 hover:text-gray-950">
+          <button
+            onClick={onSave}
+            className="flex cursor-pointer items-center gap-2 rounded-md px-3 py-2 text-sm text-gray-700 transition hover:bg-gray-50 hover:text-gray-950"
+          >
             <Save size={16} />
             Save
           </button>

@@ -1,6 +1,8 @@
+
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import { getSession } from "next-auth/react"
 
 import grapesjs, { type Editor } from "grapesjs"
 
@@ -19,11 +21,22 @@ import "./studio/studio.css"
 
 import { StudioHeader } from "./studio/studio-header"
 import { PreviewDrawer } from "./studio/preview-drawer"
+import { SaveTemplateDrawer } from "./studio/save-template-drawer"
 import { template } from "./studio/mock-template"
 import { buildCombinedCode } from "./studio/utils"
 
 type Device = "desktop" | "tablet" | "mobile"
 type Mode = "visual" | "code"
+
+type TemplateSource = {
+  type: "public" | "blank" | "personal"
+  templateId: string | null
+}
+
+type PendingTemplate = {
+  html: string
+  css: string
+}
 
 export default function EmailStudio() {
   const editorRef = useRef<HTMLDivElement>(null)
@@ -37,6 +50,16 @@ export default function EmailStudio() {
   const [cssCode, setCssCode] = useState("")
   const [livePreview, setLivePreview] = useState(false)
   const [combinedCode, setCombinedCode] = useState("")
+
+  const [saveDrawerOpen, setSaveDrawerOpen] = useState(false)
+  const [authenticated, setAuthenticated] = useState(false)
+  const [currentTemplateId, setCurrentTemplateId] = useState<string | null>(null)
+  const [sourceTemplate, setSourceTemplate] = useState<TemplateSource>({
+    type: "blank",
+    templateId: null
+  })
+  const [pendingTemplate, setPendingTemplate] = useState<PendingTemplate | null>(null)
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     if (!editorRef.current || !stylesRef.current) return
@@ -109,8 +132,6 @@ export default function EmailStudio() {
       useTabs: false
     })
   }
-
-
 
   const parseCombinedCode = (value: string) => {
     const parser = new DOMParser()
@@ -221,7 +242,6 @@ export default function EmailStudio() {
 
       setHtmlCode(formattedHtml)
       setCssCode(formattedCss)
-
       setPreviewOpen(true)
 
       return
@@ -229,7 +249,6 @@ export default function EmailStudio() {
 
     if (livePreview) {
       setPreviewOpen(true)
-
       return
     }
 
@@ -240,8 +259,122 @@ export default function EmailStudio() {
 
     setHtmlCode(formattedHtml)
     setCssCode(formattedCss)
-
     setPreviewOpen(true)
+  }
+
+  const getCurrentTemplateContent = (): PendingTemplate | null => {
+    const editor = editorInstanceRef.current
+
+    if (mode === "visual") {
+      if (!editor) return null
+
+      return {
+        html: editor.getHtml(),
+        css: editor.getCss() ?? ""
+      }
+    }
+
+    if (livePreview) {
+      return parseCombinedCode(combinedCode)
+    }
+
+    return {
+      html: htmlCode,
+      css: cssCode
+    }
+  }
+
+  const handleSave = async () => {
+    if (saving) return
+
+    const content = getCurrentTemplateContent()
+
+    if (!content) return
+
+    setPendingTemplate(content)
+
+    try {
+      const session = await getSession()
+
+      const isAuthenticated = !!session?.user
+      setAuthenticated(isAuthenticated)
+
+      if (currentTemplateId && isAuthenticated) {
+        setSaving(true)
+
+        const response = await fetch(`/api/templates/${currentTemplateId}`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(content)
+        })
+
+        const data = await response.json()
+
+        if (!response.ok || !data.success) {
+          throw new Error(data.error || "Unable to update template.")
+        }
+
+        setPendingTemplate(null)
+        alert("Template updated successfully.")
+        return
+      }
+
+      setSaveDrawerOpen(true)
+    } catch (error) {
+      alert(
+        error instanceof Error
+          ? error.message
+          : "Unable to save template."
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handlePersistTemplate = async (name: string) => {
+    if (!pendingTemplate) {
+      throw new Error("No template content available.")
+    }
+
+    const isUpdate = !!currentTemplateId
+
+    const response = await fetch(
+      isUpdate
+        ? `/api/templates/${currentTemplateId}`
+        : "/api/templates",
+      {
+        method: isUpdate ? "PATCH" : "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(
+          isUpdate
+            ? {
+              name,
+              ...pendingTemplate
+            }
+            : {
+              name,
+              ...pendingTemplate,
+              source: sourceTemplate
+            }
+        )
+      }
+    )
+
+    const data = await response.json()
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || "Unable to save template.")
+    }
+
+    if (!isUpdate) {
+      setCurrentTemplateId(data.template.id)
+    }
+
+    setPendingTemplate(null)
   }
 
   const previewHtml = livePreview
@@ -252,9 +385,11 @@ export default function EmailStudio() {
     ? parseCombinedCode(combinedCode).css
     : cssCode
 
-  const previewDocument = buildCombinedCode(previewHtml, previewCss)
-
-  const handleSendEmail = async ({ to, subject, smtp, }: {
+  const handleSendEmail = async ({
+    to,
+    subject,
+    smtp
+  }: {
     to: string
     subject: string
     smtp: {
@@ -277,19 +412,19 @@ export default function EmailStudio() {
     const response = await fetch("/api/emails/send", {
       method: "POST",
       headers: {
-        "Content-Type": "application/json",
+        "Content-Type": "application/json"
       },
       body: JSON.stringify({
         smtp,
         to,
         subject,
         html: `
-        <style>
-          ${css}
-        </style>
-        ${html}
-      `,
-      }),
+          <style>
+            ${css}
+          </style>
+          ${html}
+        `
+      })
     })
 
     const data = await response.json()
@@ -301,10 +436,8 @@ export default function EmailStudio() {
     return data
   }
 
-
   return (
     <div className="flex h-screen flex-col overflow-hidden">
-
       <StudioHeader
         device={device}
         mode={mode}
@@ -314,13 +447,14 @@ export default function EmailStudio() {
         onLivePreviewChange={changeLivePreview}
         onPreview={handlePreview}
         onSend={handleSendEmail}
+        onSave={handleSave}
       />
 
-      <main className="relative flex min-h-0 flex-1 overflow-hidden mt-26">
+      <main className="relative mt-26 flex min-h-0 flex-1 overflow-hidden">
         <section
           className={`absolute inset-0 flex min-h-0 min-w-0 overflow-hidden bg-gray-100 transition-opacity ${mode === "visual"
-            ? "z-10 opacity-100"
-            : "pointer-events-none z-0 opacity-0"
+              ? "z-10 opacity-100"
+              : "pointer-events-none z-0 opacity-0"
             }`}
         >
           <section className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -350,8 +484,8 @@ export default function EmailStudio() {
 
         <section
           className={`absolute inset-0 flex min-h-0 min-w-0 overflow-hidden bg-[#282c34] transition-opacity ${mode === "code"
-            ? "z-20 opacity-100"
-            : "pointer-events-none z-0 opacity-0"
+              ? "z-20 opacity-100"
+              : "pointer-events-none z-0 opacity-0"
             }`}
         >
           {!livePreview ? (
@@ -473,6 +607,14 @@ export default function EmailStudio() {
         onOpenChange={setPreviewOpen}
         html={previewHtml}
         css={previewCss}
+      />
+
+      <SaveTemplateDrawer
+        open={saveDrawerOpen}
+        onOpenChange={setSaveDrawerOpen}
+        authenticated={authenticated}
+        onAuthenticated={() => setAuthenticated(true)}
+        onSave={handlePersistTemplate}
       />
     </div>
   )
