@@ -110,7 +110,7 @@ export default function EmailStudio() {
     })
   }
 
-  
+
 
   const parseCombinedCode = (value: string) => {
     const parser = new DOMParser()
@@ -254,8 +254,57 @@ export default function EmailStudio() {
 
   const previewDocument = buildCombinedCode(previewHtml, previewCss)
 
+  const handleSendEmail = async ({ to, subject, smtp, }: {
+    to: string
+    subject: string
+    smtp: {
+      host: string
+      port: number
+      secure: boolean
+      user: string
+      password: string
+    }
+  }) => {
+    const editor = editorInstanceRef.current
+
+    if (!editor) {
+      throw new Error("Editor is not ready")
+    }
+
+    const html = editor.getHtml()
+    const css = editor.getCss() ?? ""
+
+    const response = await fetch("/api/emails/send", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        smtp,
+        to,
+        subject,
+        html: `
+        <style>
+          ${css}
+        </style>
+        ${html}
+      `,
+      }),
+    })
+
+    const data = await response.json()
+
+    if (!response.ok || !data.success) {
+      throw new Error(data.error || "Unable to send email")
+    }
+
+    return data
+  }
+
+
   return (
     <div className="flex h-screen flex-col overflow-hidden">
+
       <StudioHeader
         device={device}
         mode={mode}
@@ -264,15 +313,15 @@ export default function EmailStudio() {
         onModeChange={changeMode}
         onLivePreviewChange={changeLivePreview}
         onPreview={handlePreview}
+        onSend={handleSendEmail}
       />
 
       <main className="relative flex min-h-0 flex-1 overflow-hidden mt-26">
         <section
-          className={`absolute inset-0 flex min-h-0 min-w-0 overflow-hidden bg-gray-100 transition-opacity ${
-            mode === "visual"
-              ? "z-10 opacity-100"
-              : "pointer-events-none z-0 opacity-0"
-          }`}
+          className={`absolute inset-0 flex min-h-0 min-w-0 overflow-hidden bg-gray-100 transition-opacity ${mode === "visual"
+            ? "z-10 opacity-100"
+            : "pointer-events-none z-0 opacity-0"
+            }`}
         >
           <section className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
             <div
@@ -300,11 +349,10 @@ export default function EmailStudio() {
         </section>
 
         <section
-          className={`absolute inset-0 flex min-h-0 min-w-0 overflow-hidden bg-[#282c34] transition-opacity ${
-            mode === "code"
-              ? "z-20 opacity-100"
-              : "pointer-events-none z-0 opacity-0"
-          }`}
+          className={`absolute inset-0 flex min-h-0 min-w-0 overflow-hidden bg-[#282c34] transition-opacity ${mode === "code"
+            ? "z-20 opacity-100"
+            : "pointer-events-none z-0 opacity-0"
+            }`}
         >
           {!livePreview ? (
             <>
